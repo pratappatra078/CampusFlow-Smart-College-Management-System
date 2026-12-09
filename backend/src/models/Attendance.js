@@ -1,35 +1,34 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
 const attendanceSchema = new mongoose.Schema(
   {
-    student: {
+    studentId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "Student",
       required: true,
     },
-    course: {
+    courseId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'Course',
+      ref: "Course",
       required: true,
     },
-    attendedClasses: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-    totalClasses: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-    lastUpdatedBy: {
+    markedById: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
+      default: null,
     },
+    date: { type: Date, required: true },
+    status: {
+      type: String,
+      enum: ["PRESENT", "ABSENT", "LATE", "EXCUSED"],
+      required: true,
+    },
+    notes: { type: String, default: null },
   },
   { timestamps: true }
 );
 
-attendanceSchema.index({ student: 1, course: 1 }, { unique: true });
+attendanceSchema.index({ studentId: 1, courseId: 1, date: 1 }, { unique: true });
+attendanceSchema.index({ courseId: 1, date: -1 });
 
-export default mongoose.model('Attendance', attendanceSchema);
+export const Attendance = mongoose.model("Attendance", attendanceSchema);
