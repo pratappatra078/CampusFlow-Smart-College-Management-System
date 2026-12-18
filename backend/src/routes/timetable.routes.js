@@ -4,6 +4,7 @@ import { TimetableSlot } from "../models/TimetableSlot.js";
 import { Course } from "../models/Course.js";
 import { Enrollment } from "../models/Enrollment.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
+import { getOrSetCache, invalidateCachePrefix } from "../utils/cache.js";
 import {
   createTimetableSlotSchema,
   formatZodError,
@@ -13,24 +14,54 @@ const router = Router();
 
 router.get("/", authenticate, async (req, res) => {
   try {
-    const filter = {};
     const onlyMine = req.query.mine === "true";
 
-    if (onlyMine) {
-      if (req.user.role === "TEACHER") {
-        const taught = await Course.find({ teacherId: req.user.userId })
-          .select("_id")
+    if (!onlyMine) {
+      const allSlots = await getOrSetCache("timetable:all", 30_000, async () => {
+        const slots = await TimetableSlot.find({})
+          .populate({
+            path: "courseId",
+            populate: { path: "teacherId", select: "name" },
+          })
+          .sort({ startTime: 1 })
           .lean();
-        filter.courseId = { $in: taught.map((c) => c._id) };
-      } else if (req.user.role === "STUDENT") {
-        if (req.user.studentId) {
-          const enrollments = await Enrollment.find({ studentId: req.user.studentId })
-            .select("courseId")
-            .lean();
-          filter.courseId = { $in: enrollments.map((e) => e.courseId) };
-        } else {
-          filter.courseId = { $in: [] };
-        }
+
+        return slots
+          .filter((s) => s.courseId)
+          .map((s) => ({
+            id: s._id.toString(),
+            day: s.day,
+            startTime: s.startTime,
+            endTime: s.endTime,
+            room: s.room,
+            type: s.type,
+            course: {
+              id: s.courseId._id.toString(),
+              code: s.courseId.code,
+              title: s.courseId.title,
+              department: s.courseId.department,
+              teacherId: s.courseId.teacherId?._id?.toString() ?? null,
+              teacherName: s.courseId.teacherId?.name ?? "TBA",
+            },
+          }));
+      });
+      return res.json({ slots: allSlots });
+    }
+
+    const filter = {};
+    if (req.user.role === "TEACHER") {
+      const taught = await Course.find({ teacherId: req.user.userId })
+        .select("_id")
+        .lean();
+      filter.courseId = { $in: taught.map((c) => c._id) };
+    } else if (req.user.role === "STUDENT") {
+      if (req.user.studentId) {
+        const enrollments = await Enrollment.find({ studentId: req.user.studentId })
+          .select("courseId")
+          .lean();
+        filter.courseId = { $in: enrollments.map((e) => e.courseId) };
+      } else {
+        filter.courseId = { $in: [] };
       }
     }
 
@@ -89,6 +120,8 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
     }
 
     const slot = await TimetableSlot.create(parsed.data);
+    invalidateCachePrefix("timetable:");
+
     return res.status(201).json({
       slot: { ...slot.toObject(), id: slot._id.toString() },
     });
@@ -119,6 +152,7 @@ router.delete("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (r
         .json({ error: "You can only delete slots for your own courses" });
     }
     await TimetableSlot.findByIdAndDelete(slot._id);
+    invalidateCachePrefix("timetable:");
     return res.json({ success: true });
   } catch (error) {
     console.error("DELETE /api/timetable/:id error:", error);

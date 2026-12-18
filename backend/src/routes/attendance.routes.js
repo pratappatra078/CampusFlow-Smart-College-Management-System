@@ -4,6 +4,7 @@ import { Attendance } from "../models/Attendance.js";
 import { Course } from "../models/Course.js";
 import { Student } from "../models/Student.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
+import { invalidateCachePrefix } from "../utils/cache.js";
 import {
   bulkAttendanceSchema,
   createAttendanceSchema,
@@ -161,6 +162,7 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
       }));
 
       await Attendance.bulkWrite(ops);
+      invalidateCachePrefix("analytics:");
       return res.status(201).json({ count: entries.length });
     }
 
@@ -202,6 +204,7 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
       { upsert: true, new: true }
     );
 
+    invalidateCachePrefix("analytics:");
     return res.status(201).json({ attendance });
   } catch (error) {
     console.error("POST /api/attendance error:", error);
@@ -240,6 +243,7 @@ router.patch("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (re
     existing.notes = parsed.data.notes || null;
     existing.markedById = req.user.userId;
     await existing.save();
+    invalidateCachePrefix("analytics:");
 
     return res.json({ attendance: existing });
   } catch (error) {
@@ -271,6 +275,7 @@ router.delete("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (r
     }
 
     await Attendance.findByIdAndDelete(existing._id);
+    invalidateCachePrefix("analytics:");
     return res.json({ success: true });
   } catch (error) {
     console.error("DELETE /api/attendance/:id error:", error);

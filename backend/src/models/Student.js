@@ -25,4 +25,6 @@ const studentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+studentSchema.index({ department: 1, status: 1 });
+
 export const Student = mongoose.model("Student", studentSchema);

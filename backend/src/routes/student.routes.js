@@ -7,6 +7,7 @@ import { Enrollment } from "../models/Enrollment.js";
 import { Attendance } from "../models/Attendance.js";
 import { AcademicRecord } from "../models/AcademicRecord.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
+import { invalidateCachePrefix } from "../utils/cache.js";
 import {
   createStudentSchema,
   formatZodError,
@@ -151,6 +152,9 @@ router.post("/", authenticate, authorizeRoles("ADMIN"), async (req, res) => {
           { ordered: false }
         ).catch(() => {});
       }
+
+      invalidateCachePrefix("analytics:");
+      invalidateCachePrefix("courses:");
 
       return res.status(201).json({
         student: {
@@ -328,6 +332,10 @@ router.patch("/:id", authenticate, authorizeRoles("ADMIN"), async (req, res) => 
       { new: true }
     ).populate("userId", "name email");
 
+    invalidateCachePrefix("analytics:");
+    invalidateCachePrefix("courses:");
+    invalidateCachePrefix(`auth:user:${existing.userId.toString()}`);
+
     return res.json({ student: updated });
   } catch (error) {
     if (error?.code === 11000) {
@@ -355,6 +363,11 @@ router.delete("/:id", authenticate, authorizeRoles("ADMIN"), async (req, res) =>
       Student.findByIdAndDelete(existing._id),
       User.findByIdAndDelete(existing.userId),
     ]);
+
+    invalidateCachePrefix("analytics:");
+    invalidateCachePrefix("courses:");
+    invalidateCachePrefix("records:");
+    invalidateCachePrefix(`auth:user:${existing.userId.toString()}`);
 
     return res.json({ success: true });
   } catch (error) {

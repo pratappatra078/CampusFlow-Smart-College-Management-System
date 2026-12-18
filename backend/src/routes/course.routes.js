@@ -6,6 +6,7 @@ import { Attendance } from "../models/Attendance.js";
 import { AcademicRecord } from "../models/AcademicRecord.js";
 import { TimetableSlot } from "../models/TimetableSlot.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
+import { getOrSetCache, invalidateCachePrefix } from "../utils/cache.js";
 import {
   createCourseSchema,
   formatZodError,
@@ -19,23 +20,28 @@ router.get("/", authenticate, async (req, res) => {
     const search = String(req.query.search || "").trim().toLowerCase();
     const department = String(req.query.department || "").trim();
     const mine = req.query.mine === "true";
+    const isStaff = req.user.role === "ADMIN" || req.user.role === "TEACHER";
 
     const filter = {};
     if (department && department !== "ALL") filter.department = department;
 
-    if (mine) {
-      if (req.user.role === "TEACHER") {
-        filter.teacherId = req.user.userId;
-      } else if (req.user.role === "STUDENT") {
-        if (req.user.studentId) {
-          const myEnrolls = await Enrollment.find({ studentId: req.user.studentId })
-            .select("courseId")
-            .lean();
-          filter._id = { $in: myEnrolls.map((e) => e.courseId) };
-        } else {
-          filter._id = { $in: [] };
-        }
+    let myCourseIdsSet = new Set();
+    if (req.user.role === "STUDENT") {
+      if (req.user.studentId) {
+        const myEnrolls = await Enrollment.find({ studentId: req.user.studentId })
+          .select("courseId")
+          .lean();
+        myCourseIdsSet = new Set(myEnrolls.map((e) => e.courseId.toString()));
       }
+      if (mine) {
+        filter._id = {
+          $in: Array.from(myCourseIdsSet).map(
+            (id) => new mongoose.Types.ObjectId(id)
+          ),
+        };
+      }
+    } else if (mine && req.user.role === "TEACHER") {
+      filter.teacherId = req.user.userId;
     }
 
     const courses = await Course.find(filter)
@@ -45,40 +51,59 @@ router.get("/", authenticate, async (req, res) => {
 
     const courseIds = courses.map((c) => c._id);
 
-    const [enrollments, records] = await Promise.all([
-      Enrollment.find({ courseId: { $in: courseIds } })
-        .populate({
-          path: "studentId",
-          populate: { path: "userId", select: "name email" },
-        })
-        .lean(),
-      AcademicRecord.find({ courseId: { $in: courseIds } })
-        .select("courseId score maxScore")
-        .lean(),
+    // Aggregate counts & averages in MongoDB instead of loading all docs into Node
+    const statsKey = `courses:stats:${department || "ALL"}:${mine ? req.user.userId : "ALL"}`;
+    const [enrollCountsAgg, recordAvgAgg, staffEnrollments] = await Promise.all([
+      getOrSetCache(`${statsKey}:counts`, 15_000, () =>
+        Enrollment.aggregate([
+          { $match: { courseId: { $in: courseIds } } },
+          { $group: { _id: "$courseId", count: { $sum: 1 } } },
+        ])
+      ),
+      getOrSetCache(`${statsKey}:avg`, 15_000, () =>
+        AcademicRecord.aggregate([
+          { $match: { courseId: { $in: courseIds }, maxScore: { $gt: 0 } } },
+          {
+            $group: {
+              _id: "$courseId",
+              avgPct: {
+                $avg: { $multiply: [{ $divide: ["$score", "$maxScore"] }, 100] },
+              },
+            },
+          },
+        ])
+      ),
+      // Only fetch detailed student rosters for staff (Admin / Teacher)
+      isStaff
+        ? Enrollment.find({ courseId: { $in: courseIds } })
+            .populate({
+              path: "studentId",
+              populate: { path: "userId", select: "name email" },
+            })
+            .lean()
+        : Promise.resolve([]),
     ]);
+
+    const countMap = new Map(
+      enrollCountsAgg.map((row) => [row._id.toString(), row.count])
+    );
+    const avgMap = new Map(
+      recordAvgAgg.map((row) => [
+        row._id.toString(),
+        Math.round((row.avgPct || 0) * 10) / 10,
+      ])
+    );
 
     let formatted = courses.map((c) => {
       const cid = c._id.toString();
-      const cEnrolls = enrollments.filter(
-        (e) => e.courseId.toString() === cid && e.studentId
-      );
-      const cRecords = records.filter((r) => r.courseId.toString() === cid);
-
-      const avgPercentage =
-        cRecords.length > 0
-          ? Math.round(
-              (cRecords.reduce(
-                (acc, r) => acc + (r.maxScore > 0 ? (r.score / r.maxScore) * 100 : 0),
-                0
-              ) /
-                cRecords.length) *
-                10
-            ) / 10
-          : 0;
+      const cEnrolls = isStaff
+        ? staffEnrollments.filter(
+            (e) => e.courseId.toString() === cid && e.studentId
+          )
+        : [];
 
       const isEnrolled =
-        req.user.studentId != null &&
-        cEnrolls.some((e) => e.studentId._id.toString() === req.user.studentId);
+        req.user.studentId != null && myCourseIdsSet.has(cid);
 
       return {
         id: cid,
@@ -99,9 +124,9 @@ router.get("/", authenticate, async (req, res) => {
               email: c.teacherId.email,
             }
           : null,
-        enrolledCount: cEnrolls.length,
+        enrolledCount: countMap.get(cid) ?? 0,
         isEnrolled,
-        avgPercentage,
+        avgPercentage: avgMap.get(cid) ?? 0,
         enrolledStudents: cEnrolls.map((e) => ({
           id: e.studentId._id.toString(),
           studentCode: e.studentId.studentCode,
@@ -147,6 +172,9 @@ router.post("/", authenticate, authorizeRoles("ADMIN"), async (req, res) => {
       maxCapacity: data.maxCapacity,
       teacherId: data.teacherId || null,
     });
+
+    invalidateCachePrefix("courses:");
+    invalidateCachePrefix("analytics:");
 
     return res.status(201).json({
       course: {
@@ -215,6 +243,10 @@ router.patch("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (re
       { new: true }
     );
 
+    invalidateCachePrefix("courses:");
+    invalidateCachePrefix("timetable:");
+    invalidateCachePrefix("analytics:");
+
     return res.json({ course: updated });
   } catch (error) {
     if (error?.code === 11000) {
@@ -242,6 +274,10 @@ router.delete("/:id", authenticate, authorizeRoles("ADMIN"), async (req, res) =>
       TimetableSlot.deleteMany({ courseId: existing._id }),
       Course.findByIdAndDelete(existing._id),
     ]);
+
+    invalidateCachePrefix("courses:");
+    invalidateCachePrefix("timetable:");
+    invalidateCachePrefix("analytics:");
 
     return res.json({ success: true });
   } catch (error) {

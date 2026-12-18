@@ -7,6 +7,7 @@ import { Enrollment } from "../models/Enrollment.js";
 import { Attendance } from "../models/Attendance.js";
 import { AcademicRecord } from "../models/AcademicRecord.js";
 import { authenticate, setAuthCookie, signSessionToken } from "../middleware/auth.js";
+import { invalidateCachePrefix } from "../utils/cache.js";
 import {
   changePasswordSchema,
   formatZodError,
@@ -149,6 +150,7 @@ router.patch("/", authenticate, async (req, res) => {
     };
     const token = signSessionToken(sessionPayload);
     setAuthCookie(res, token);
+    invalidateCachePrefix(`auth:user:${updatedUser._id.toString()}`);
 
     return res.json({
       user: sessionPayload,

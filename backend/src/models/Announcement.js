@@ -26,4 +26,7 @@ const announcementSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+announcementSchema.index({ audience: 1, createdAt: -1 });
+announcementSchema.index({ createdAt: -1 });
+
 export const Announcement = mongoose.model("Announcement", announcementSchema);

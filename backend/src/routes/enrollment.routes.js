@@ -4,6 +4,7 @@ import { Course } from "../models/Course.js";
 import { Enrollment } from "../models/Enrollment.js";
 import { Student } from "../models/Student.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
+import { invalidateCachePrefix } from "../utils/cache.js";
 import { enrollmentSchema, formatZodError } from "../utils/validation.js";
 
 const router = Router();
@@ -44,6 +45,8 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
     }
 
     const enrollment = await Enrollment.create({ studentId, courseId });
+    invalidateCachePrefix("courses:");
+    invalidateCachePrefix("analytics:");
     return res.status(201).json({ enrollment });
   } catch (error) {
     if (error?.code === 11000) {
@@ -92,6 +95,8 @@ router.delete("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req,
       return res.status(404).json({ error: "Enrollment record not found" });
     }
 
+    invalidateCachePrefix("courses:");
+    invalidateCachePrefix("analytics:");
     return res.json({ success: true });
   } catch (error) {
     console.error("DELETE /api/enrollments error:", error);

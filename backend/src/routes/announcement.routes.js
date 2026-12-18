@@ -2,6 +2,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { Announcement } from "../models/Announcement.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
+import { getOrSetCache, invalidateCachePrefix } from "../utils/cache.js";
 import {
   createAnnouncementSchema,
   formatZodError,
@@ -11,20 +12,22 @@ const router = Router();
 
 router.get("/", authenticate, async (req, res) => {
   try {
-    const filter = {};
-    if (req.user.role === "STUDENT") {
-      filter.audience = { $in: ["ALL", "STUDENTS"] };
-    } else if (req.user.role === "TEACHER") {
-      filter.audience = { $in: ["ALL", "TEACHERS"] };
-    }
+    const cacheKey = `announcements:${req.user.role}`;
+    const announcements = await getOrSetCache(cacheKey, 30_000, async () => {
+      const filter = {};
+      if (req.user.role === "STUDENT") {
+        filter.audience = { $in: ["ALL", "STUDENTS"] };
+      } else if (req.user.role === "TEACHER") {
+        filter.audience = { $in: ["ALL", "TEACHERS"] };
+      }
 
-    const items = await Announcement.find(filter)
-      .populate("authorId", "name role")
-      .sort({ createdAt: -1 })
-      .lean();
+      const items = await Announcement.find(filter)
+        .populate("authorId", "name role")
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean();
 
-    return res.json({
-      announcements: items.map((a) => ({
+      return items.map((a) => ({
         id: a._id.toString(),
         title: a.title,
         body: a.body,
@@ -39,8 +42,10 @@ router.get("/", authenticate, async (req, res) => {
               role: a.authorId.role,
             }
           : { id: "", name: "Administration", role: "ADMIN" },
-      })),
+      }));
     });
+
+    return res.json({ announcements });
   } catch (error) {
     console.error("GET /api/announcements error:", error);
     return res.status(500).json({ error: "Failed to fetch announcements" });
@@ -62,6 +67,8 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
       eventDate: parsed.data.eventDate ? new Date(parsed.data.eventDate) : null,
       authorId: req.user.userId,
     });
+
+    invalidateCachePrefix("announcements:");
 
     return res.status(201).json({
       announcement: { ...created.toObject(), id: created._id.toString() },
@@ -90,6 +97,7 @@ router.delete("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (r
         .json({ error: "You can only delete announcements you created" });
     }
     await Announcement.findByIdAndDelete(item._id);
+    invalidateCachePrefix("announcements:");
     return res.json({ success: true });
   } catch (error) {
     console.error("DELETE /api/announcements/:id error:", error);

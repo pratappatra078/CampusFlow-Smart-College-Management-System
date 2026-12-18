@@ -119,13 +119,21 @@ export function AppShell({ user }) {
   }, [darkMode]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const fetchNoticeCount = () => {
       void apiFetch("/api/announcements")
         .then((res) => setNoticeCount(res.announcements?.length ?? 0))
         .catch(() => {});
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [location.pathname]);
+    };
+
+    const timer = setTimeout(fetchNoticeCount, 0);
+    const interval = setInterval(fetchNoticeCount, 60_000);
+    window.addEventListener("campusflow-notices-updated", fetchNoticeCount);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+      window.removeEventListener("campusflow-notices-updated", fetchNoticeCount);
+    };
+  }, []);
 
   const toggleTheme = () => {
     const next = !darkMode;

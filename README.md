@@ -34,6 +34,7 @@ npm run install:all
 `backend/.env` is preconfigured for local MongoDB:
 ```env
 MONGO_URI="mongodb://127.0.0.1:27017/campusflow"
+REDIS_URL="redis://127.0.0.1:6379"
 PORT=5000
 JWT_SECRET="campusflow-mern-local-dev-secret-key-32chars"
 CLIENT_URL="http://localhost:5173"

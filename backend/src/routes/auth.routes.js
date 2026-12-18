@@ -8,6 +8,7 @@ import {
   setAuthCookie,
   signSessionToken,
 } from "../middleware/auth.js";
+import { getOrSetCache } from "../utils/cache.js";
 import {
   formatZodError,
   loginSchema,
@@ -125,25 +126,37 @@ router.post("/logout", (_req, res) => {
 
 router.get("/me", authenticate, async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId).select("-passwordHash").lean();
-    if (!user) {
+    const userPayload = await getOrSetCache(
+      `auth:user:${req.user.userId}`,
+      60_000,
+      async () => {
+        const user = await User.findById(req.user.userId)
+          .select("-passwordHash")
+          .lean();
+        if (!user) {
+          return null;
+        }
+        const studentProfile =
+          user.role === "STUDENT"
+            ? await Student.findOne({ userId: user._id }).select("_id").lean()
+            : null;
+
+        return {
+          userId: user._id.toString(),
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          studentId: studentProfile ? studentProfile._id.toString() : null,
+        };
+      }
+    );
+
+    if (!userPayload) {
       clearAuthCookie(res);
       return res.status(401).json({ error: "User account no longer exists" });
     }
-    const studentProfile =
-      user.role === "STUDENT"
-        ? await Student.findOne({ userId: user._id }).select("_id").lean()
-        : null;
 
-    return res.json({
-      user: {
-        userId: user._id.toString(),
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        studentId: studentProfile ? studentProfile._id.toString() : null,
-      },
-    });
+    return res.json({ user: userPayload });
   } catch (error) {
     console.error("GET /api/auth/me error:", error);
     return res.status(500).json({ error: "Unable to verify session" });

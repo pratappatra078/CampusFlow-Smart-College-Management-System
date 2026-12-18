@@ -117,6 +117,7 @@ export function AnnouncementsPage() {
       });
       setForm(EMPTY_NOTICE);
       setOpen(false);
+      window.dispatchEvent(new Event("campusflow-notices-updated"));
       await loadNotices();
     } catch (err) {
       toast({
@@ -134,6 +135,7 @@ export function AnnouncementsPage() {
       await apiFetch(`/api/announcements/${id}`, { method: "DELETE" });
       toast({ type: "success", title: "Announcement removed" });
       setItems((prev) => prev.filter((a) => a.id !== id));
+      window.dispatchEvent(new Event("campusflow-notices-updated"));
     } catch {
       toast({ type: "error", title: "Delete failed" });
     }
