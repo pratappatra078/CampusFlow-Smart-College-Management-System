@@ -83,16 +83,21 @@ router.post("/register", async (req, res) => {
 
     let studentId = null;
     if (role === "STUDENT") {
-      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-      const studentCode = `CF-${new Date().getFullYear()}-${randomSuffix}`;
-      const student = await Student.create({
-        userId: createdUser._id,
-        studentCode,
-        department,
-        year: year ?? 1,
-        semester: "Fall 2026",
-      });
-      studentId = student._id.toString();
+      try {
+        const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+        const studentCode = `CF-${new Date().getFullYear()}-${randomSuffix}`;
+        const student = await Student.create({
+          userId: createdUser._id,
+          studentCode,
+          department,
+          year: year ?? 1,
+          semester: "Fall 2026",
+        });
+        studentId = student._id.toString();
+      } catch (studentErr) {
+        await User.findByIdAndDelete(createdUser._id).catch(() => {});
+        throw studentErr;
+      }
     }
 
     const sessionPayload = {
@@ -118,8 +123,31 @@ router.post("/logout", (_req, res) => {
   return res.json({ success: true });
 });
 
-router.get("/me", authenticate, (req, res) => {
-  return res.json({ user: req.user });
+router.get("/me", authenticate, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.userId).select("-passwordHash").lean();
+    if (!user) {
+      clearAuthCookie(res);
+      return res.status(401).json({ error: "User account no longer exists" });
+    }
+    const studentProfile =
+      user.role === "STUDENT"
+        ? await Student.findOne({ userId: user._id }).select("_id").lean()
+        : null;
+
+    return res.json({
+      user: {
+        userId: user._id.toString(),
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        studentId: studentProfile ? studentProfile._id.toString() : null,
+      },
+    });
+  } catch (error) {
+    console.error("GET /api/auth/me error:", error);
+    return res.status(500).json({ error: "Unable to verify session" });
+  }
 });
 
 export default router;

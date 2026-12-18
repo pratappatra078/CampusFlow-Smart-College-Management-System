@@ -12,7 +12,7 @@ A complete **MERN Stack** (**MongoDB, Express.js, React, Node.js**) Student Mana
   - Request validation with **Zod**
   - Mongoose models: `User`, `Student`, `Course`, `Enrollment`, `Attendance`, `AcademicRecord`
   - Seed script (`backend/src/seed.js`) with sample Admin, Teachers, Students, Courses, Attendance, and Grades
-- **`frontend/`** — **React 19 + Vite + TypeScript + Tailwind CSS + shadcn/ui**
+- **`frontend/`** — **React 19 + Vite + JavaScript + Tailwind CSS + shadcn/ui**
   - Responsive sidebar + mobile drawer + persistent light/dark theme toggle
   - **Recharts** analytics (Attendance Trend AreaChart, Course Performance BarChart, Grade Distribution PieChart, Department Breakdown)
   - Full client-side **Zod** form validation & toast feedback

@@ -1,4 +1,7 @@
 import "dotenv/config";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -56,6 +59,16 @@ app.use("/api/forum", forumRoutes);
 app.use("/api/profile", profileRoutes);
 app.use("/api/announcements", announcementRoutes);
 app.use("/api/timetable", timetableRoutes);
+
+// Serve built React frontend in production (MERN single-origin deployment)
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const frontendDistDir = path.resolve(__dirname, "../../frontend/dist");
+if (process.env.NODE_ENV === "production" && fs.existsSync(frontendDistDir)) {
+  app.use(express.static(frontendDistDir));
+  app.get(/^(?!\/api).*/, (_req, res) => {
+    res.sendFile(path.join(frontendDistDir, "index.html"));
+  });
+}
 
 app.use((err, _req, res, _next) => {
   console.error("Unhandled Express error:", err);

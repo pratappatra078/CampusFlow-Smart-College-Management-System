@@ -1,8 +1,10 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { Course } from "../models/Course.js";
 import { Enrollment } from "../models/Enrollment.js";
 import { Attendance } from "../models/Attendance.js";
 import { AcademicRecord } from "../models/AcademicRecord.js";
+import { TimetableSlot } from "../models/TimetableSlot.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
 import {
   createCourseSchema,
@@ -24,11 +26,15 @@ router.get("/", authenticate, async (req, res) => {
     if (mine) {
       if (req.user.role === "TEACHER") {
         filter.teacherId = req.user.userId;
-      } else if (req.user.role === "STUDENT" && req.user.studentId) {
-        const myEnrolls = await Enrollment.find({ studentId: req.user.studentId })
-          .select("courseId")
-          .lean();
-        filter._id = { $in: myEnrolls.map((e) => e.courseId) };
+      } else if (req.user.role === "STUDENT") {
+        if (req.user.studentId) {
+          const myEnrolls = await Enrollment.find({ studentId: req.user.studentId })
+            .select("courseId")
+            .lean();
+          filter._id = { $in: myEnrolls.map((e) => e.courseId) };
+        } else {
+          filter._id = { $in: [] };
+        }
       }
     }
 
@@ -161,6 +167,9 @@ router.post("/", authenticate, authorizeRoles("ADMIN"), async (req, res) => {
 
 router.patch("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid course ID" });
+    }
     const existing = await Course.findById(req.params.id);
     if (!existing) {
       return res.status(404).json({ error: "Course not found" });
@@ -218,6 +227,9 @@ router.patch("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (re
 
 router.delete("/:id", authenticate, authorizeRoles("ADMIN"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid course ID" });
+    }
     const existing = await Course.findById(req.params.id);
     if (!existing) {
       return res.status(404).json({ error: "Course not found" });
@@ -227,6 +239,7 @@ router.delete("/:id", authenticate, authorizeRoles("ADMIN"), async (req, res) =>
       Enrollment.deleteMany({ courseId: existing._id }),
       Attendance.deleteMany({ courseId: existing._id }),
       AcademicRecord.deleteMany({ courseId: existing._id }),
+      TimetableSlot.deleteMany({ courseId: existing._id }),
       Course.findByIdAndDelete(existing._id),
     ]);
 

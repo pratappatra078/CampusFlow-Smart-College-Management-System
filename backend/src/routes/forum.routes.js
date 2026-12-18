@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { ForumPost } from "../models/ForumPost.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
 import {
@@ -108,6 +109,9 @@ router.post("/", authenticate, async (req, res) => {
 
 router.post("/:id/like", authenticate, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid post ID" });
+    }
     const post = await ForumPost.findById(req.params.id);
     if (!post) {
       return res.status(404).json({ error: "Discussion post not found" });
@@ -134,6 +138,9 @@ router.post("/:id/like", authenticate, async (req, res) => {
 
 router.post("/:id/comments", authenticate, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid post ID" });
+    }
     const parsed = createForumCommentSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: formatZodError(parsed.error.issues) });
@@ -164,6 +171,9 @@ router.post("/:id/comments", authenticate, async (req, res) => {
 
 router.patch("/:id/pin", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid post ID" });
+    }
     const post = await ForumPost.findById(req.params.id);
     if (!post) {
       return res.status(404).json({ error: "Discussion post not found" });
@@ -179,6 +189,9 @@ router.patch("/:id/pin", authenticate, authorizeRoles("ADMIN", "TEACHER"), async
 
 router.delete("/:id", authenticate, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid post ID" });
+    }
     const post = await ForumPost.findById(req.params.id);
     if (!post) {
       return res.status(404).json({ error: "Discussion post not found" });

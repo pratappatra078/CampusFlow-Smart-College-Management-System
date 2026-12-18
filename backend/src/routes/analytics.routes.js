@@ -17,26 +17,34 @@ router.get("/", authenticate, async (req, res) => {
     let courseFilter = {};
     if (role === "TEACHER") {
       courseFilter = { teacherId: userId };
-    } else if (role === "STUDENT" && studentId) {
-      const myEnrollments = await Enrollment.find({ studentId })
-        .select("courseId")
-        .lean();
-      courseFilter = { _id: { $in: myEnrollments.map((e) => e.courseId) } };
+    } else if (role === "STUDENT") {
+      if (studentId) {
+        const myEnrollments = await Enrollment.find({ studentId })
+          .select("courseId")
+          .lean();
+        courseFilter = { _id: { $in: myEnrollments.map((e) => e.courseId) } };
+      } else {
+        courseFilter = { _id: { $in: [] } };
+      }
     }
 
     const courses = await Course.find(courseFilter).sort({ code: 1 }).lean();
     const courseIds = courses.map((c) => c._id);
 
     const attendanceFilter =
-      role === "STUDENT" && studentId
-        ? { studentId }
+      role === "STUDENT"
+        ? studentId
+          ? { studentId }
+          : { _id: { $in: [] } }
         : role === "TEACHER"
           ? { courseId: { $in: courseIds } }
           : {};
 
     const recordFilter =
-      role === "STUDENT" && studentId
-        ? { studentId }
+      role === "STUDENT"
+        ? studentId
+          ? { studentId }
+          : { _id: { $in: [] } }
         : role === "TEACHER"
           ? { courseId: { $in: courseIds } }
           : {};

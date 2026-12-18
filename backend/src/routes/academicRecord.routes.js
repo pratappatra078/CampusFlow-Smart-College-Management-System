@@ -1,6 +1,8 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { AcademicRecord } from "../models/AcademicRecord.js";
 import { Course } from "../models/Course.js";
+import { Student } from "../models/Student.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
 import {
   createAcademicRecordSchema,
@@ -19,6 +21,8 @@ router.get("/", authenticate, async (req, res) => {
     const category = String(req.query.category || "").trim();
 
     const filter = {};
+    let taughtCourseIdSet = null;
+
     if (req.user.role === "STUDENT") {
       if (!req.user.studentId) {
         return res.json({
@@ -31,11 +35,26 @@ router.get("/", authenticate, async (req, res) => {
       const taughtCourses = await Course.find({ teacherId: req.user.userId })
         .select("_id")
         .lean();
-      filter.courseId = { $in: taughtCourses.map((c) => c._id) };
+      const taughtIds = taughtCourses.map((c) => c._id);
+      taughtCourseIdSet = new Set(taughtIds.map((id) => id.toString()));
+      filter.courseId = { $in: taughtIds };
     }
 
-    if (courseId && courseId !== "ALL") filter.courseId = courseId;
+    if (courseId && courseId !== "ALL") {
+      if (!mongoose.Types.ObjectId.isValid(courseId)) {
+        return res.status(400).json({ error: "Invalid course ID" });
+      }
+      if (taughtCourseIdSet && !taughtCourseIdSet.has(courseId)) {
+        return res
+          .status(403)
+          .json({ error: "You can only view grades for your assigned courses" });
+      }
+      filter.courseId = courseId;
+    }
     if (studentId && studentId !== "ALL" && req.user.role !== "STUDENT") {
+      if (!mongoose.Types.ObjectId.isValid(studentId)) {
+        return res.status(400).json({ error: "Invalid student ID" });
+      }
       filter.studentId = studentId;
     }
     if (semester && semester !== "ALL") filter.semester = semester;
@@ -112,9 +131,15 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
     }
 
     const data = parsed.data;
-    const course = await Course.findById(data.courseId).lean();
+    const [course, student] = await Promise.all([
+      Course.findById(data.courseId).lean(),
+      Student.findById(data.studentId).select("_id").lean(),
+    ]);
     if (!course) {
       return res.status(404).json({ error: "Course not found" });
+    }
+    if (!student) {
+      return res.status(404).json({ error: "Student not found" });
     }
     if (
       req.user.role === "TEACHER" &&
@@ -150,6 +175,9 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
 
 router.patch("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid academic record ID" });
+    }
     const existing = await AcademicRecord.findById(req.params.id).populate(
       "courseId",
       "teacherId"
@@ -205,6 +233,9 @@ router.patch("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (re
 
 router.delete("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid academic record ID" });
+    }
     const existing = await AcademicRecord.findById(req.params.id).populate(
       "courseId",
       "teacherId"

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { User } from "../models/User.js";
 import { Student } from "../models/Student.js";
@@ -181,6 +182,9 @@ router.post("/", authenticate, authorizeRoles("ADMIN"), async (req, res) => {
 
 router.get("/:id", authenticate, async (req, res) => {
   const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid student ID" });
+  }
   if (req.user.role === "STUDENT" && req.user.studentId !== id) {
     return res
       .status(403)
@@ -195,7 +199,7 @@ router.get("/:id", authenticate, async (req, res) => {
       return res.status(404).json({ error: "Student not found" });
     }
 
-    const [enrollments, attendances, academicRecords] = await Promise.all([
+    const [enrollments, attendances, allAttendanceStatuses, academicRecords] = await Promise.all([
       Enrollment.find({ studentId: id })
         .populate({
           path: "courseId",
@@ -207,6 +211,7 @@ router.get("/:id", authenticate, async (req, res) => {
         .sort({ date: -1 })
         .limit(30)
         .lean(),
+      Attendance.find({ studentId: id }).select("status").lean(),
       AcademicRecord.find({ studentId: id })
         .populate("courseId", "code title credits")
         .sort({ recordedAt: -1 })
@@ -214,12 +219,12 @@ router.get("/:id", authenticate, async (req, res) => {
     ]);
 
     const gpa = calculateAverageGpa(academicRecords);
-    const presentCount = attendances.filter(
+    const presentCount = allAttendanceStatuses.filter(
       (a) => a.status === "PRESENT" || a.status === "LATE" || a.status === "EXCUSED"
     ).length;
     const attendanceRate =
-      attendances.length > 0
-        ? Math.round((presentCount / attendances.length) * 100)
+      allAttendanceStatuses.length > 0
+        ? Math.round((presentCount / allAttendanceStatuses.length) * 100)
         : 100;
 
     return res.json({
@@ -274,6 +279,9 @@ router.get("/:id", authenticate, async (req, res) => {
 
 router.patch("/:id", authenticate, authorizeRoles("ADMIN"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid student ID" });
+    }
     const parsed = updateStudentSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: formatZodError(parsed.error.issues) });
@@ -332,6 +340,9 @@ router.patch("/:id", authenticate, authorizeRoles("ADMIN"), async (req, res) => 
 
 router.delete("/:id", authenticate, authorizeRoles("ADMIN"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid student ID" });
+    }
     const existing = await Student.findById(req.params.id);
     if (!existing) {
       return res.status(404).json({ error: "Student not found" });

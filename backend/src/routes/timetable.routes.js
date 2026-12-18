@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { TimetableSlot } from "../models/TimetableSlot.js";
 import { Course } from "../models/Course.js";
 import { Enrollment } from "../models/Enrollment.js";
@@ -21,11 +22,15 @@ router.get("/", authenticate, async (req, res) => {
           .select("_id")
           .lean();
         filter.courseId = { $in: taught.map((c) => c._id) };
-      } else if (req.user.role === "STUDENT" && req.user.studentId) {
-        const enrollments = await Enrollment.find({ studentId: req.user.studentId })
-          .select("courseId")
-          .lean();
-        filter.courseId = { $in: enrollments.map((e) => e.courseId) };
+      } else if (req.user.role === "STUDENT") {
+        if (req.user.studentId) {
+          const enrollments = await Enrollment.find({ studentId: req.user.studentId })
+            .select("courseId")
+            .lean();
+          filter.courseId = { $in: enrollments.map((e) => e.courseId) };
+        } else {
+          filter.courseId = { $in: [] };
+        }
       }
     }
 
@@ -52,6 +57,7 @@ router.get("/", authenticate, async (req, res) => {
             code: s.courseId.code,
             title: s.courseId.title,
             department: s.courseId.department,
+            teacherId: s.courseId.teacherId?._id?.toString() ?? null,
             teacherName: s.courseId.teacherId?.name ?? "TBA",
           },
         })),
@@ -94,6 +100,9 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
 
 router.delete("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid timetable slot ID" });
+    }
     const slot = await TimetableSlot.findById(req.params.id).populate(
       "courseId",
       "teacherId"

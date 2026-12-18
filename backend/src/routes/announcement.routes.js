@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { Announcement } from "../models/Announcement.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
 import {
@@ -73,6 +74,9 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
 
 router.delete("/:id", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid announcement ID" });
+    }
     const item = await Announcement.findById(req.params.id);
     if (!item) {
       return res.status(404).json({ error: "Announcement not found" });

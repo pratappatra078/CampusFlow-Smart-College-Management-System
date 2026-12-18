@@ -1,6 +1,8 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { Course } from "../models/Course.js";
 import { Enrollment } from "../models/Enrollment.js";
+import { Student } from "../models/Student.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
 import { enrollmentSchema, formatZodError } from "../utils/validation.js";
 
@@ -14,9 +16,15 @@ router.post("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req, r
     }
 
     const { studentId, courseId } = parsed.data;
-    const course = await Course.findById(courseId).lean();
+    const [course, student] = await Promise.all([
+      Course.findById(courseId).lean(),
+      Student.findById(studentId).select("_id").lean(),
+    ]);
     if (!course) {
       return res.status(404).json({ error: "Course not found" });
+    }
+    if (!student) {
+      return res.status(404).json({ error: "Student not found" });
     }
 
     if (
@@ -57,6 +65,12 @@ router.delete("/", authenticate, authorizeRoles("ADMIN", "TEACHER"), async (req,
       return res
         .status(400)
         .json({ error: "studentId and courseId are required" });
+    }
+    if (
+      !mongoose.Types.ObjectId.isValid(studentId) ||
+      !mongoose.Types.ObjectId.isValid(courseId)
+    ) {
+      return res.status(400).json({ error: "Invalid studentId or courseId" });
     }
 
     const course = await Course.findById(courseId).lean();
